@@ -937,14 +937,25 @@
       <div class="ex-n"><span class="ex-cargando"></span></div>
       <div class="ex-pie">Leyendo el catálogo…</div>`;
     try{
-      if(!cache.fichas){
-        const r = await conLimite(fetch(INV_URL+'/fichas_publicas.json',{cache:'no-store'}), 12, 'catálogo');
-        if(!r.ok) throw new Error('HTTP '+r.status);
-        cache.fichas = await r.json();
+      async function leerPublico(ruta){
+        const respuesta = await conLimite(fetch(INV_URL+'/'+ruta+'.json',{cache:'no-store'}),12,'catálogo');
+        if(!respuesta.ok) throw new Error('HTTP '+respuesta.status);
+        return respuesta.json();
       }
-      const f = Object.entries(cache.fichas||{});
+      const [fichas, stock] = await Promise.all([
+        cache.fichas || leerPublico('fichas_publicas'), leerPublico('catalogo_disponible')
+      ]);
+      const revision = await leerPublico('inventario_patio/_ts');
+      const disponibles = Object.values(stock?.piezas || {});
+      if(!stock || stock.version!==2 || !Number.isSafeInteger(revision) || revision<=0 ||
+          revision!==stock.revision || disponibles.length!==stock.total ||
+          !disponibles.every(p=>p && typeof p.familia==='string')){
+        throw new Error('El catálogo está actualizando su disponibilidad.');
+      }
+      cache.fichas = fichas;
+      const f = Object.entries(fichas||{});
       const hoy = Date.now();
-      const enCatalogo = f.filter(([,v])=>v.web===true).length;
+      const enCatalogo = stock.total;
       const alta7  = f.filter(([k])=>{const t=fechaAlta(k); return t && hoy-t <=  7*DIA;}).length;
       const alta14 = f.filter(([k])=>{const t=fechaAlta(k); return t && hoy-t <= 14*DIA;}).length;
       const alta30 = f.filter(([k])=>{const t=fechaAlta(k); return t && hoy-t <= 30*DIA;}).length;
@@ -952,17 +963,18 @@
       const vend14 = f.filter(([,v])=>v.vendida===true && hoy-(v.actualizado||0) <= 14*DIA).length;
       const vend30 = f.filter(([,v])=>v.vendida===true && hoy-(v.actualizado||0) <= 30*DIA).length;
       const rAlta = ritmo(alta7, alta30);
+      const nombres = new Map(f.filter(([,v])=>v.familiaNombre).map(([,v])=>[v.familia,v.familiaNombre]));
       const fam = {};
-      f.forEach(([,v])=>{ if(v.web===true){ const n=v.familiaNombre||v.familia||'—'; fam[n]=(fam[n]||0)+1; }});
+      disponibles.forEach(p=>{ const nombre=nombres.get(p.familia)||p.familia; fam[nombre]=(fam[nombre]||0)+1; });
       const top = Object.entries(fam).sort((a,b)=>b[1]-a[1]).slice(0,5);
 
       caja.innerHTML = cabecera(caja.dataset.rot) + `<div class="rot">Patio · Raúl</div>
-        <div class="ex-n">${num(enCatalogo)}<span class="u">piezas publicadas</span></div>
-        <div class="ex-pie">Las que se ven en <b>fotonas.tractopartes.com/catalogo</b>, o sea el catálogo
-        que ve el cliente. <b>El patio tiene más</b> — hay piezas que nunca se publicaron.</div>
+        <div class="ex-n">${num(enCatalogo)}<span class="u">disponibles en el catálogo</span></div>
+        <div class="ex-pie">Disponibilidad que ve el cliente en <b>fotonas.tractopartes.com/catalogo</b>.</div>
         ${ rAlta ? '<div class="ex-pie" style="margin-top:-4px"><b style="color:'+rAlta.color+'">'+esc(rAlta.txt)+'</b> dando de alta piezas.</div>' : '' }
         <div style="margin-top:15px">
         ${filas([
+          ['Fichas marcadas para la web', num(f.filter(([,v])=>v.web===true).length)],
           ['Dadas de alta · 7 días',  num(alta7)],
           ['Dadas de alta · 14 días', num(alta14)],
           ['Dadas de alta · 30 días', num(alta30)],
@@ -1175,14 +1187,19 @@
       <div class="ex-n" style="font-size:26px;font-family:var(--sans);color:#5d584e">Sin datos</div>
       <div class="ex-nota">El robot todavía no ha dejado nada para esta propiedad.</div>`; return; }
     const cifra = n => Number.isFinite(n) ? num(n) : '—';
+    const anterior = d.semana_anterior;
+    const cambio = Number.isFinite(d.d7) && anterior > 0 ? Math.round((d.d7-anterior)*100/anterior) : null;
     caja.innerHTML = cabecera(caja.dataset.rot) + `<div class="rot">${esc(rot)}</div>
       <div class="ex-n">${cifra(d.d7)}<span class="u">usuarios activos · 7 días hasta ayer</span></div>
+      ${Number.isFinite(anterior) ? '<div class="ex-pie">7 días anteriores: '+cifra(anterior)
+        +(cambio===null ? '' : ' · '+(cambio>0?'+':'')+cambio+'% de cambio')+'</div>' : ''}
       <div style="margin-top:15px">
       ${filas([
         ['Ahorita · últimos 30 min', cifra(d.ahorita)],
         ['Hoy',                      cifra(d.hoy)],
         ['Ayer',                     cifra(d.ayer)],
-        ['30 días hasta ayer',       cifra(d.d30)]
+        ['30 días hasta ayer',       cifra(d.d30)],
+        ['Promedio diario · 30 días', cifra(d.promedio_diario_30)]
       ])}</div>
       ${ typeof d.total === 'number' ? (function(){
           /* El robot manda 'completo'. Si viene false, Analytics YA PERDIÓ el
