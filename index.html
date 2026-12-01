@@ -1112,8 +1112,7 @@
         </div>
         <div class="ex-nota"><b>Eso NO es el gasto del negocio.</b> Ahí va incluido el
         dinero en tránsito, la mercancía, las reparaciones y lo de la familia.
-        El gasto de verdad lo dice <b>el Panel de tu papá</b>, y sale como 4 veces
-        más chico. Aquí solo se ve el movimiento del mostrador.</div>`;
+        Consulta el gasto clasificado en <b>el Panel de tu papá</b>.</div>`;
     }catch(e){
       const c=String(e.code||e.message||e);
       caja.innerHTML = cabecera(caja.dataset.rot) + `<div class="rot">Mostrador · Maura</div>
@@ -1132,11 +1131,11 @@
         enseñado como si fuera de hoy es exactamente la falla disfrazada de
         dato que ya nos costó caro antes. ── */
   function haceCuanto(ms){
-    const h = (Date.now()-ms)/3600000;
-    if(h < 1.5)  return {txt:'hace un rato', viejo:false};
-    if(h < 24)   return {txt:'hace '+Math.round(h)+' h', viejo:false};
-    const d = Math.round(h/24);
-    return {txt:'hace '+d+(d===1?' día':' días'), viejo:h>30};
+    if(!Number.isFinite(ms) || ms <= 0) return {txt:'sin fecha', viejo:true};
+    const minutos = Math.max(0, Math.floor((Date.now()-ms)/60000));
+    const txt = minutos < 1 ? 'hace un momento' : minutos < 60 ? 'hace '+minutos+' min'
+      : minutos < 1440 ? 'hace '+Math.floor(minutos/60)+' h' : 'hace '+Math.floor(minutos/1440)+' días';
+    return {txt, viejo:minutos >= 45};
   }
   /* Un número solo no dice nada. 189 visitas ¿es bueno? Depende de contra qué.
      Aquí se compara la semana contra el RITMO de los últimos 30 días
@@ -1175,36 +1174,29 @@
     if(!d){ caja.innerHTML = cabecera(caja.dataset.rot) + `<div class="rot">${esc(rot)}</div>
       <div class="ex-n" style="font-size:26px;font-family:var(--sans);color:#5d584e">Sin datos</div>
       <div class="ex-nota">El robot todavía no ha dejado nada para esta propiedad.</div>`; return; }
-    const vivo = (d.ahorita||0) > 0;
-    const r = ritmo(d.d7||0, d.d30||0);
-    const porDia = (d.d30||0) ? Math.round((d.d30/30)*10)/10 : 0;
+    const cifra = n => Number.isFinite(n) ? num(n) : '—';
     caja.innerHTML = cabecera(caja.dataset.rot) + `<div class="rot">${esc(rot)}</div>
-      <div class="ex-n">${num(d.d7||0)}<span class="u">esta semana</span></div>
-      <div class="ex-pie">${ r
-        ? '<b style="color:'+r.color+'">'+esc(r.txt)+'</b>'
-        : 'Todavía no hay suficiente para comparar.' }</div>
+      <div class="ex-n">${cifra(d.d7)}<span class="u">usuarios activos · 7 días hasta ayer</span></div>
       <div style="margin-top:15px">
       ${filas([
-        ['Ahorita · últimos 30 min', vivo ? '● '+num(d.ahorita) : '—'],
-        ['Hoy',                      num(d.hoy||0)],
-        ['Ayer',                     num(d.ayer||0)],
-        ['30 días',                  num(d.d30||0)],
-        ['Promedio por día',         num(porDia)]
+        ['Ahorita · últimos 30 min', cifra(d.ahorita)],
+        ['Hoy',                      cifra(d.hoy)],
+        ['Ayer',                     cifra(d.ayer)],
+        ['30 días hasta ayer',       cifra(d.d30)]
       ])}</div>
       ${ typeof d.total === 'number' ? (function(){
           /* El robot manda 'completo'. Si viene false, Analytics YA PERDIÓ el
              principio y este número NO es el histórico — se rotula distinto.
              Un número recortado con la etiqueta «TOTAL» es una mentira que se
              ve enorme y presentable, y eso no va en un tablero de control. */
-          const entero = d.completo !== false;
+          const entero = d.completo === true;
           return `<div class="ex-total">
             <div class="et">${entero ? 'Total de usuarios' : 'Usuarios contados'}</div>
             <span class="va">${num(d.total)}</span>
             <div class="desde">${
               !d.desde ? '⚠ No se sabe desde qué fecha cuenta.'
               : entero ? 'Todo lo que lleva midiendo, desde el '+esc(fechaLarga(d.desde))+'.'
-              : '<b style="color:#e0765f">Esto NO es el total.</b> Analytics ya soltó lo anterior al '
-                + esc(fechaLarga(d.desde)) + '; solo alcanza hasta ahí.' }</div>
+              : '<b style="color:#e0765f">Primer dato disponible</b> del '+esc(fechaLarga(d.desde))+'.' }</div>
           </div>`;
         })() : '' }
       ${viejo ? '<div class="ex-nota mala">⚠ Estos números están viejos — el robot no ha corrido. Puede ser que la Mac estuviera dormida.</div>' : ''}`;
@@ -1223,15 +1215,13 @@
         Ya se le pidió; en cuanto los mande, aparecen solos aquí.</div>`;
       return;
     }
-    if(w.apagado === true || w.ok === false){
+    if(w.apagado === true || w.ok !== true || !Number.isFinite(w.visitas) || !Number.isFinite(w.toques)){
       caja.innerHTML = cabecera(rot) + `<div class="rot">${esc(rot)}</div>
-        <div class="ex-n" style="font-size:24px;font-family:var(--sans);color:#d2503c">Contador apagado</div>
-        <div class="ex-nota mala">No se están registrando los clics, así que
-        <b>no es que nadie le pique</b> — es que nadie está contando.
-        ${w.motivo ? esc(String(w.motivo)) : ''}</div>`;
+        <div class="ex-n" style="font-size:24px;font-family:var(--sans);color:#d2503c">${w.apagado === true ? 'Contador apagado' : 'Sin lectura'}</div>
+        <div class="ex-nota mala">${w.apagado === true ? 'El registro de clics está desactivado.' : 'La última consulta no devolvió un conteo válido.'}</div>`;
       return;
     }
-    const vis = Number(w.visitas)||0, toq = Number(w.toques)||0;
+    const vis = w.visitas, toq = w.toques, llamadas = w.llamadas;
     // el mismo cálculo que su pantalla: toques*100/visitas
     const pct = (vis && toq <= vis) ? Math.round(toq*100/vis) : null;
     const cajita = (e,v,cl)=>`<div class="wa-caja ${cl||''}"><div class="n">${v}</div><div class="e">${esc(e)}</div></div>`;
@@ -1241,8 +1231,8 @@
       num(Number(x.toques)||0)
     ]);
     caja.innerHTML = cabecera(rot) + `<div class="rot">${esc(rot)}</div>
-      <div class="ex-n">${num(toq)}<span class="u">abrieron WhatsApp</span></div>
-      <div class="ex-pie">De ${num(vis)} que llegaron a la pantalla${(function(){
+      <div class="ex-n">${num(toq)}<span class="u">toques en WhatsApp</span></div>
+      <div class="ex-pie">${num(vis)} visitas a la pantalla del enlace${(function(){
         /* Corrección del sistema de videos (7 sep): 'visitas' y 'toques' se
            cuentan sobre TODO el historial — el parámetro de días solo recorta
            'por_dia' y 'semana'. Por eso manda periodo:"todo" y no "30d". */
@@ -1252,11 +1242,12 @@
              : per          ? ', en '+esc(per) : '';
       })()}.</div>
       <div class="wa-cajas">
-        ${cajita('Llegaron a la pantalla', num(vis))}
-        ${cajita('Abrieron WhatsApp', num(toq), 'verde')}
-        ${pct!==null ? cajita('De cada 100 que llegan', pct+'%', 'pct') : ''}
-        ${cajita('Hoy', num(Number(w.hoy)||0))}
-        ${cajita('Últimos 7 días', num(Number(w.semana)||0))}
+        ${cajita('Visitas al enlace', num(vis))}
+        ${cajita('Toques en WhatsApp', num(toq), 'verde')}
+        ${pct!==null ? cajita('Toques por 100 visitas', pct+'%', 'pct') : ''}
+        ${Number.isFinite(llamadas) ? cajita('Toques en llamar', num(llamadas)) : ''}
+        ${Number.isFinite(w.hoy) ? cajita('Eventos hoy', num(w.hoy)) : ''}
+        ${Number.isFinite(w.semana) ? cajita('Eventos desde hace 7 días, incluido hoy', num(w.semana)) : ''}
       </div>
       ${nums.length ? '<div class="wa-nums">'+filas(nums)+'</div>' : ''}
       ${(function(){
@@ -1267,11 +1258,12 @@
            «toques» se leería como una tercera métrica que no es.
            Aquí se usa de SEMÁFORO: solo habla cuando la cuenta NO cierra. */
         if(typeof w.total!=='number' || typeof w.descartados!=='number') return '';
-        const suma = vis + toq + Number(w.descartados);
+        if(!Number.isFinite(llamadas)) return '';
+        const suma = vis + toq + llamadas + w.descartados;
         if(suma === w.total) return '';
         return `<div class="ex-nota mala">⚠ <b>La cuenta del contador no cierra.</b>
           Registró ${num(w.total)} clics en total, pero al sumarlos por tipo dan
-          ${num(suma)} (${num(vis)} + ${num(toq)} + ${num(w.descartados)} descartados).
+          ${num(suma)} (${num(vis)} + ${num(toq)} + ${num(llamadas)} llamadas + ${num(w.descartados)} descartados).
           Algo se está guardando mal — estos números pueden andar cortos.</div>`;
       })()}
       ${viejo ? '<div class="ex-nota mala">⚠ El robot no ha corrido; estos números pueden estar viejos.</div>' : ''}`;
@@ -1315,6 +1307,7 @@
     });
     try{
       if(!cache.metricas){
+        cache.ultimaConsultaMetricas = Date.now();
         const r = await conLimite(fetch(INV_URL+'/metricas_publicas.json',{cache:'no-store'}), 12, 'números');
         if(!r.ok) throw new Error('HTTP '+r.status);
         cache.metricas = await r.json();
@@ -1324,7 +1317,7 @@
       const f = haceCuanto(m.actualizado||0);
       const sello = $('#exSello');
       if(sello){
-        sello.textContent = '· números del robot, ' + f.txt;
+        sello.textContent = '· Web, Catálogo y WhatsApp, ' + f.txt;
         sello.style.color = f.viejo ? '#e0765f' : '#5d584e';
       }
       pintarSitio(cWeb, 'Página web', m.web, f.viejo);
@@ -1478,8 +1471,8 @@
       const nEnvios  = Object.keys(cache.patio.envios).length;
 
       caja.innerHTML = cabecera(caja.dataset.rot) + `<div class="rot">${esc(caja.dataset.rot)}</div>
-        <div class="ex-n">${num(P.length)}<span class="u">piezas en el patio</span></div>
-        <div class="ex-pie">El total de verdad — no el catálogo publicado.</div>
+        <div class="ex-n">${num(P.length)}<span class="u">piezas registradas en el patio</span></div>
+        <div class="ex-pie">Incluye las piezas marcadas como vendidas.</div>
         ${ rAlta ? '<div class="ex-pie" style="margin-top:6px"><b style="color:'+rAlta.color+'">'+esc(rAlta.txt)+'</b> dando de alta.</div>' : '' }
         <div style="margin-top:15px">
         ${filas([
@@ -1510,10 +1503,10 @@
 
   function abrirExtras(){
     // si ya pasaron 10 min, volver a bajar: si no, los números se congelan
-    if(cache.cuando && Date.now()-cache.cuando > 600000){
+    if(!cache.cuando || Date.now()-cache.cuando >= 600000){
       cache.fichas=null; cache.metricas=null; cache.maura=null; cache.chasis=null; cache.patio=null;
+      cache.cuando = Date.now();
     }
-    cache.cuando = Date.now();
     const rej=$('#exRej'); rej.innerHTML='';
     const f=new Date();
     $('#exCuando').textContent = f.toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'});
@@ -1570,10 +1563,22 @@
         +'(pasa en el WiFi de escuelas y oficinas) o que no haya internet.</div>';
     });
   }
+  function actualizarExtrasVisibles(){
+    if(document.hidden || !$('#extras').classList.contains('show') || Date.now()-(cache.ultimaConsultaMetricas||0) < 900000) return;
+    const tarjetas = Array.from($('#exRej').querySelectorAll('.ex-t'));
+    const porNombre = nombre => tarjetas.find(t=>t.dataset.rot === nombre);
+    const web = porNombre('Página web'), catalogo = porNombre('Catálogo'), wa = porNombre('Videos · Ricardo');
+    if(!web || !catalogo || !wa) return;
+    cache.metricas = null;
+    pintarMetricas(web,catalogo,wa);
+  }
+  setInterval(actualizarExtrasVisibles, 60000);
+  document.addEventListener('visibilitychange',actualizarExtrasVisibles);
   $('#exRej').addEventListener('click',function(e){
     const cab = e.target.closest('.ex-cabt'); if(!cab) return;
     const t = cab.closest('.ex-t'); if(!t) return;
     t.classList.toggle('cerrada');
+
   });
 
   function cerrarVisualExtras(){
