@@ -1528,6 +1528,57 @@
     if(!usuario){ aviso('Inicia sesión con tu cuenta en Piezas y envíos.'); return; }
     let vigente=true, ocupado=false, ultimo=null;
     const vigenteAhora=()=>vigente && caja.isConnected && appInv().auth().currentUser?.uid===usuario.uid;
+    let consulta='',abierta=false,secuencia=0;
+    function historial(){
+      const panel=document.createElement('details');
+      panel.style.cssText='padding:14px 0;overflow-wrap:anywhere';
+      panel.innerHTML='<summary>Folios de WhatsApp</summary>'+nota('Intenciones de contacto. Abrir WhatsApp no confirma el envío.')+
+        '<form style="display:flex;gap:6px;flex-wrap:wrap"><input aria-label="Folio" maxlength="20" placeholder="Ej. CAT-25" style="min-width:0;flex:1;padding:9px;font-size:16px"><button type="submit">Buscar</button><button type="button">Últimos</button></form><div role="status"></div>';
+      caja.append(panel);
+      const campo=panel.querySelector('input'),salida=panel.querySelector('[role=status]');
+      campo.value=consulta;
+      async function leer(){
+        const n=++secuencia;
+        const valido=()=>n===secuencia&&vigenteAhora()&&panel.isConnected&&panel.open;
+        salida.textContent='Consultando…';
+        try{
+          const token=await usuario.getIdToken();
+          if(!valido())return;
+          const r=await fetch('https://gleaming-dolphin-832596.netlify.app/.netlify/functions/folios',{
+            method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({canal:'HISTORIAL',folio:consulta}),cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(9000)});
+          if(!valido())return;
+          if(!r.ok){salida.textContent=r.status===400?'Revisa el código, por ejemplo CAT-25.':r.status===403?'Acceso exclusivo de Eugenio.':'No se pudo consultar. Vuelve a intentar.';return}
+          const {entradas}=await r.json();
+          if(!valido())return;
+          salida.textContent=entradas.length?(consulta?'Resultado':'Hasta 50 intenciones recientes')+' · Hora de Monterrey':consulta?'Sin coincidencias.':'Aún no hay folios.';
+          for(const x of entradas){
+            const renglon=document.createElement('div');
+            renglon.style.cssText='padding:11px 0;border-bottom:1px solid #8884';
+            const titulo=document.createElement('strong');
+            titulo.textContent=x.folio+' · '+x.pieza;
+            renglon.append(titulo,document.createElement('br'),hora(Date.parse(x.fecha)/1000));
+            const base='https://fotonas.tractopartes.com';
+            let url='';
+            if(x.canal==='CAT'&&/^\/piezas\/[\w-]+\/[\w-]+\/$/.test(x.ref))url=base+x.ref;
+            if(x.canal==='WEB'&&/^[\w-]+$/.test(x.ref))url='https://tractopartes.com/detalle-producto/product/'+x.ref;
+            if(x.canal==='INV'&&x.ref.includes(':')){
+              const [familia,...id]=x.ref.split(':');
+              url=base+'/catalogo.html?pieza='+encodeURIComponent(id.join(':'))+'#'+encodeURIComponent(familia);
+            }
+            if(url){
+              const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Ver pieza';a.style.color='inherit';
+              renglon.append(' · ',a);
+            }else renglon.append(' · Ref. '+x.ref);
+            salida.append(renglon);
+          }
+        }catch{if(valido())salida.textContent='Sin lectura. Vuelve a intentar.'}
+      }
+      panel.ontoggle=()=>{if(!panel.isConnected)return;abierta=panel.open;if(abierta)leer();else{secuencia++;salida.textContent=''}};
+      panel.querySelector('form').onsubmit=e=>{e.preventDefault();consulta=campo.value.trim().toUpperCase();leer()};
+      panel.querySelector('[type=button]').onclick=()=>{consulta=campo.value='';leer()};
+      panel.open=abierta;
+    }
     function render(obj,fallo){
       function bloque(k,n,fn){
         const v=obj[k];
@@ -1538,6 +1589,7 @@
         bloque('contacto','Comentario fijado',x=>filas([['Visitas al panel',dato(x.visitas)],['Toques a WhatsApp',dato(x.toques)]])+nota('Acumulados. Un toque no confirma que enviaron el mensaje.'))+
         bloque('analytics','Cotizaciones desde el 7 dic 2026',x=>filas([['tienda','Tienda web'],['catalogo','Catálogo en vivo'],['fichas','Fichas de producto'],['otros','Sin clasificar']].map(([k,n])=>[n,dato(x[k]?.clics)+' · '+dato(x[k]?.google)+' de Google']))+nota('Google orgánico está incluido. Del total en catálogo, '+dato(x.catalogo?.desde_ficha)+' llegaron por una ficha. GA4 puede tardar en actualizar.'))+
         bloque('videos','Últimos diez videos',xs=>xs.map(x=>'<details style="padding:10px 0;overflow-wrap:anywhere"><summary>'+esc(x.titulo||x.id)+' · '+dato(x.total)+(x.parcial?' (parcial)':'')+'</summary>'+nota(x.fecha||'')+Object.entries(x.redes||{}).filter(([,r])=>r.status!=='unlinked').map(([red,r])=>nota(red+' · '+dato(r.views)+' · '+hora(r.confirmed_at)+(r.status==='ok'?'':' · sin actualizar'))).join('')+'</details>').join(''));
+      historial();
     }
     async function actualizar(){
       if(!vigenteAhora()||document.hidden||ocupado)return;
