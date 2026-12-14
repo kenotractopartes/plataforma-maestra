@@ -1518,6 +1518,44 @@
       `<div class="ex-n">${esc(titulo)}</div><div class="ex-nota">${razon}</div>`});
   }
 
+  function conectarEugenio(caja,usuario){
+    if(cache.pararEugenio) cache.pararEugenio();
+    const inicio=cabecera('Eugenio')+'<div class="rot">Eugenio · Contactos y videos</div>';
+    const nota=t=>'<p class="ex-pie">'+esc(t)+'</p>';
+    const hora=t=>t?new Date(t*1000).toLocaleString('es-MX',{timeZone:'America/Monterrey',dateStyle:'short',timeStyle:'short'}):'Sin lectura';
+    const dato=n=>Number.isFinite(n)?num(n):'—';
+    const aviso=t=>{caja.innerHTML=inicio+nota(t)};
+    if(!usuario){ aviso('Inicia sesión con tu cuenta en Piezas y envíos.'); return; }
+    let vigente=true, ocupado=false, ultimo=null;
+    const vigenteAhora=()=>vigente && caja.isConnected && appInv().auth().currentUser?.uid===usuario.uid;
+    function render(obj,fallo){
+      function bloque(k,n,fn){
+        const v=obj[k];
+        const alerta=fallo||v?.retrasado||Date.now()/1000-v?.leido>1800;
+        return '<h3>'+esc(n)+'</h3>'+(!v?.datos?nota('Sin lectura'):fn(v.datos)+nota((alerta?'Lectura atrasada · ':'Consultado · ')+hora(v.leido)));
+      }
+      caja.innerHTML=inicio+(fallo?nota('Sin conexión. Últimos datos disponibles.'):'')+
+        bloque('contacto','Comentario fijado',x=>filas([['Visitas al panel',dato(x.visitas)],['Toques a WhatsApp',dato(x.toques)]])+nota('Acumulados. Un toque no confirma que enviaron el mensaje.'))+
+        bloque('analytics','Cotizaciones desde el 7 dic 2026',x=>filas([['tienda','Tienda web'],['catalogo','Catálogo en vivo'],['fichas','Fichas de producto'],['otros','Sin clasificar']].map(([k,n])=>[n,dato(x[k]?.clics)+' · '+dato(x[k]?.google)+' de Google']))+nota('Google orgánico está incluido. Del total en catálogo, '+dato(x.catalogo?.desde_ficha)+' llegaron por una ficha. GA4 puede tardar en actualizar.'))+
+        bloque('videos','Últimos diez videos',xs=>xs.map(x=>'<details style="padding:10px 0;overflow-wrap:anywhere"><summary>'+esc(x.titulo||x.id)+' · '+dato(x.total)+(x.parcial?' (parcial)':'')+'</summary>'+nota(x.fecha||'')+Object.entries(x.redes||{}).filter(([,r])=>r.status!=='unlinked').map(([red,r])=>nota(red+' · '+dato(r.views)+' · '+hora(r.confirmed_at)+(r.status==='ok'?'':' · sin actualizar'))).join('')+'</details>').join(''));
+    }
+    async function actualizar(){
+      if(!vigenteAhora()||document.hidden||ocupado)return;
+      ocupado=true;
+      try{
+        const obj=await conLimite(appInv().database().ref('eugenio_metricas').once('value').then(s=>s.val()),12,'Eugenio');
+        if(!vigenteAhora())return;
+        if(!obj)throw Error();
+        ultimo=obj; render(obj,false);
+      }catch(e){if(vigenteAhora()){if(/permission.denied/i.test(e.code||e.message||"")){ultimo=null;aviso("Acceso exclusivo de Eugenio.");return;}if(ultimo)render(ultimo,true);else aviso('Sin lectura. Reintentando al volver a esta pantalla.');}}
+      finally{ocupado=false;}
+    }
+    aviso('Consultando…');
+    const timer=setInterval(actualizar,300000);
+    document.addEventListener('visibilitychange',actualizar);
+    cache.pararEugenio=()=>{vigente=false;ultimo=null;clearInterval(timer);document.removeEventListener('visibilitychange',actualizar);aviso('Acceso privado.');};
+    actualizar();
+  }
   function abrirExtras(){
     // si ya pasaron 10 min, volver a bajar: si no, los números se congelan
     if(!cache.cuando || Date.now()-cache.cuando >= 600000){
@@ -1535,6 +1573,8 @@
     const cMaura=tarjeta({rot:'Mostrador · Maura', color:'#d8a53f',
       cuerpo:'<div class="ex-n"><span class="ex-cargando"></span></div>'
             +'<div class="ex-pie">Preparando la entrada…</div>'});
+    const cEugenio=tarjeta({rot:'Eugenio',color:'#329c83',cuerpo:'<p class="ex-pie">Esperando acceso privado…</p>'});
+    rej.appendChild(cEugenio);
     rej.appendChild(cRaul); rej.appendChild(cMaura); rej.appendChild(cChasis);
 
     const cWeb=tarjeta({rot:'Página web',      color:'#3b3fb8', cuerpo:''});
@@ -1558,9 +1598,11 @@
       const a=appInv().auth();
       if(cache.desuscribirInv){ try{ cache.desuscribirInv(); }catch(e){} }
       cache.desuscribirInv = a.onAuthStateChanged(function(u){
+        conectarEugenio(cEugenio,u);
         if(u) pintarPiezas(cPiezas); else pedirLlavePiezas(cPiezas);
       });
     }).catch(function(){
+      cEugenio.innerHTML=cabecera('Eugenio')+'<p class="ex-pie">No se pudo verificar el acceso.</p>';
       cPiezas.innerHTML = cabecera('Piezas y envíos') + '<div class="rot">Piezas y envíos</div>'
         +'<div class="ex-n" style="font-size:24px;font-family:var(--sans);color:#e0765f">No se pudo</div>'
         +'<div class="ex-nota mala">No cargó Firebase. Puede ser que esta red lo bloquee.</div>';
@@ -1599,6 +1641,7 @@
   });
 
   function cerrarVisualExtras(){
+    if(cache.pararEugenio){cache.pararEugenio();cache.pararEugenio=null;}
     if(cache.desuscribir){ try{ cache.desuscribir(); }catch(e){} cache.desuscribir=null; }
     if(cache.desuscribirInv){ try{ cache.desuscribirInv(); }catch(e){} cache.desuscribirInv=null; }
     $('#extras').classList.remove('show'); document.body.style.overflow='';
